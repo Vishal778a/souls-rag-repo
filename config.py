@@ -1,9 +1,13 @@
 """
 config.py — Centralized configuration for the Agentic RAG System.
 
-Loads all settings from .env (or environment variables) and exposes them
-as typed attributes. Validates that required keys exist for the selected
-LLM provider so errors are caught at startup, not mid-query.
+Loads settings from (in priority order):
+  1. Streamlit secrets (st.secrets) — used on Streamlit Community Cloud
+  2. .env file — used for local development
+  3. Environment variables — used for Docker / other deployments
+
+This means the app works both locally (via .env) and on Streamlit Cloud
+(via the Secrets manager) without any code changes.
 """
 
 import os
@@ -23,35 +27,61 @@ if sys.platform == "win32":
     # Required so Crawl4AI's rich console logger doesn't crash with \u2192 etc.
     os.environ.setdefault("PYTHONUTF8", "1")
 
-# Load .env file from the project root
+# Load .env file from the project root (no-op if file doesn't exist)
 _env_path = Path(__file__).parent / ".env"
 load_dotenv(_env_path)
+
+
+def _get(key: str, default: str = "") -> str:
+    """
+    Read a config value from (in order):
+      1. st.secrets — Streamlit Community Cloud secrets manager
+      2. os.environ  — environment variables / .env file (loaded above)
+      3. default     — hardcoded fallback
+
+    This single helper makes the app work identically locally and in cloud.
+    """
+    # 1. Try Streamlit secrets (only available when running inside Streamlit)
+    try:
+        import streamlit as st
+        val = st.secrets.get(key)
+        if val:
+            return str(val)
+    except Exception:
+        pass  # Not running inside Streamlit, or secrets not configured
+
+    # 2. Environment variables / .env
+    val = os.getenv(key, "")
+    if val:
+        return val
+
+    return default
 
 
 # =============================================================================
 # LLM Configuration
 # =============================================================================
 
-LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "ollama").lower()
+LLM_PROVIDER: str = _get("LLM_PROVIDER", "ollama").lower()
 """Active LLM provider. One of: 'ollama', 'openai', 'gemini', 'anthropic'."""
 
 VALID_PROVIDERS = {"ollama", "openai", "gemini", "anthropic"}
 
-# Ollama
-OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "qwen2.5")
+# Ollama (local only — not available on Streamlit Community Cloud)
+OLLAMA_BASE_URL: str = _get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+OLLAMA_MODEL: str = _get("OLLAMA_MODEL", "qwen2.5")
 
 # OpenAI
-OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+OPENAI_API_KEY: str = _get("OPENAI_API_KEY", "")
+OPENAI_MODEL: str = _get("OPENAI_MODEL", "gpt-4o-mini")
 
 # Google Gemini
-GOOGLE_API_KEY: str = os.getenv("GOOGLE_API_KEY", "")
-GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+GOOGLE_API_KEY: str = _get("GOOGLE_API_KEY", "")
+GEMINI_MODEL: str = _get("GEMINI_MODEL", "gemini-2.0-flash")
 
 # Anthropic Claude
-ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
-ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+ANTHROPIC_API_KEY: str = _get("ANTHROPIC_API_KEY", "")
+ANTHROPIC_MODEL: str = _get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
 
 # Default models per provider (shown in the UI)
 PROVIDER_DEFAULT_MODELS: dict[str, str] = {
@@ -65,7 +95,7 @@ PROVIDER_DEFAULT_MODELS: dict[str, str] = {
 # Embedding Configuration
 # =============================================================================
 
-EMBEDDING_PROVIDER: str = os.getenv("EMBEDDING_PROVIDER", "local").lower()
+EMBEDDING_PROVIDER: str = _get("EMBEDDING_PROVIDER", "local").lower()
 """Embedding model provider. Currently only 'local' is supported (sentence-transformers)."""
 
 LOCAL_EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
@@ -75,23 +105,23 @@ LOCAL_EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
 # ChromaDB Configuration
 # =============================================================================
 
-CHROMA_PERSIST_DIR: str = os.getenv("CHROMA_PERSIST_DIR", "./chroma_db")
+CHROMA_PERSIST_DIR: str = _get("CHROMA_PERSIST_DIR", "./chroma_db")
 """Directory where ChromaDB stores its data. Created automatically."""
 
-CHROMA_COLLECTION_NAME: str = os.getenv("CHROMA_COLLECTION_NAME", "souls_knowledge")
+CHROMA_COLLECTION_NAME: str = _get("CHROMA_COLLECTION_NAME", "souls_knowledge")
 """ChromaDB collection name for the souls-like gaming knowledge base."""
 
 # =============================================================================
 # Web Scraping Configuration
 # =============================================================================
 
-SCRAPE_DELAY_SECONDS: float = float(os.getenv("SCRAPE_DELAY_SECONDS", "2"))
+SCRAPE_DELAY_SECONDS: float = float(_get("SCRAPE_DELAY_SECONDS", "2"))
 """Seconds to wait between page requests (politeness delay)."""
 
-MAX_PAGES_PER_DOMAIN: int = int(os.getenv("MAX_PAGES_PER_DOMAIN", "50"))
+MAX_PAGES_PER_DOMAIN: int = int(_get("MAX_PAGES_PER_DOMAIN", "50"))
 """Maximum number of pages to scrape per domain per session."""
 
-RESPECT_ROBOTS_TXT: bool = os.getenv("RESPECT_ROBOTS_TXT", "false").lower() in ("1", "true", "yes")
+RESPECT_ROBOTS_TXT: bool = _get("RESPECT_ROBOTS_TXT", "false").lower() in ("1", "true", "yes")
 """If True, skip URLs that robots.txt disallows. Default: False (fetch everything)."""
 
 # =============================================================================
@@ -122,8 +152,8 @@ def validate_provider(provider: str) -> tuple[bool, str]:
     env_name, value = _REQUIRED_KEYS[provider]
     if not value:
         return False, (
-            f"Provider '{provider}' requires {env_name} to be set in your .env file. "
-            f"Copy .env.example to .env and add your key."
+            f"Provider '{provider}' requires {env_name}. "
+            f"Add it to your .env file (local) or Streamlit Secrets (cloud)."
         )
     return True, ""
 
@@ -131,3 +161,18 @@ def validate_provider(provider: str) -> tuple[bool, str]:
 def get_model_for_provider(provider: str) -> str:
     """Return the configured model name for a given provider."""
     return PROVIDER_DEFAULT_MODELS.get(provider.lower(), "")
+
+
+def is_cloud_environment() -> bool:
+    """
+    Detect if running on Streamlit Community Cloud.
+    Returns True if st.secrets is available and non-empty, or if the
+    STREAMLIT_SHARING_MODE environment variable is set.
+    """
+    if os.getenv("STREAMLIT_SHARING_MODE"):
+        return True
+    try:
+        import streamlit as st
+        return len(st.secrets) > 0
+    except Exception:
+        return False

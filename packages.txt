@@ -1,0 +1,18 @@
+# System-level packages required by Playwright (Chromium) on Streamlit Community Cloud
+# These are installed via apt-get before the Python environment is set up
+libnss3
+libnspr4
+libatk1.0-0
+libatk-bridge2.0-0
+libcups2
+libdrm2
+libxkbcommon0
+libxcomposite1
+libxdamage1
+libxfixes3
+libxrandr2
+libgbm1
+libasound2
+libglib2.0-0
+libpango-1.0-0
+libcairo2

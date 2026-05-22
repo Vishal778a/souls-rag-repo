@@ -145,9 +145,16 @@ async def scrape_url(url: str, ignore_robots: bool | None = None) -> ScrapeResul
 
     try:
         # BrowserConfig: headless Chrome, verbose=False prevents console output
+        # extra_args: --no-sandbox is required in cloud/Docker container environments
         browser_cfg = BrowserConfig(
             headless=True,
             verbose=False,
+            extra_args=[
+                "--no-sandbox",
+                "--disable-dev-shm-usage",   # Use /tmp instead of /dev/shm (limited in containers)
+                "--disable-gpu",
+                "--single-process",
+            ],
         )
 
         # CrawlerRunConfig: domcontentloaded is more reliable than networkidle

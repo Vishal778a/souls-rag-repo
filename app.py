@@ -142,6 +142,33 @@ def load_vector_store():
 
 
 @st.cache_resource
+def setup_playwright() -> bool:
+    """
+    Install the Playwright Chromium browser if it isn't already present.
+    Cached so this only runs once per Streamlit server lifecycle.
+    This is required on Streamlit Community Cloud where browsers aren't
+    pre-installed — Crawl4AI needs Playwright's Chromium to scrape pages.
+    """
+    import subprocess
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if result.returncode == 0:
+            logger.info("Playwright Chromium installed/verified successfully.")
+            return True
+        else:
+            logger.warning("playwright install exited with code %d: %s", result.returncode, result.stderr[:500])
+            return False
+    except Exception as e:
+        logger.warning("Could not install Playwright browser: %s", e)
+        return False
+
+
+@st.cache_resource
 def load_souls_urls() -> dict:
     """Load pre-seeded souls-like game URLs from data/souls_urls.json."""
     urls_path = Path(__file__).parent / "data" / "souls_urls.json"
@@ -491,7 +518,22 @@ def render_chat(provider: str, model: str):
 # ---------------------------------------------------------------------------
 
 def main():
+    import config as cfg
+
     init_session_state()
+
+    # Install/verify Playwright Chromium browser (cached — runs once per server start)
+    # Required on Streamlit Community Cloud where browsers aren't pre-installed
+    setup_playwright()
+
+    # Show a banner on cloud if Ollama is selected (Ollama is local-only)
+    if cfg.is_cloud_environment() and cfg.LLM_PROVIDER == "ollama":
+        st.warning(
+            "⚠️ **Ollama is not available on Streamlit Community Cloud** — it's a local LLM server. "
+            "Please select **OpenAI**, **Google Gemini**, or **Anthropic** from the sidebar "
+            "and add your API key in the Streamlit Secrets manager.",
+            icon="🖥️",
+        )
 
     # Render sidebar (returns selected provider + model)
     provider, model = render_sidebar()
