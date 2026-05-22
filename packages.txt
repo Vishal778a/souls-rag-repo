@@ -11,3 +11,5 @@ libwayland-client0
 libxcursor1
 libgtk-3-0
 libx11-xcb1
+libxml2-dev
+libxslt1-dev
