@@ -144,17 +144,20 @@ async def scrape_url(url: str, ignore_robots: bool | None = None) -> ScrapeResul
     logger.info("Scraping URL: %s", url)
 
     try:
-        # BrowserConfig: headless Chrome, verbose=False prevents console output
-        # extra_args: --no-sandbox is required in cloud/Docker container environments
-        browser_cfg = BrowserConfig(
-            headless=True,
-            verbose=False,
-            extra_args=[
+        # Determine extra browser arguments based on environment:
+        # Avoid --single-process as it is extremely unstable and causes Chromium to crash unexpectedly.
+        extra_args = []
+        if config.is_cloud_environment():
+            extra_args = [
                 "--no-sandbox",
                 "--disable-dev-shm-usage",   # Use /tmp instead of /dev/shm (limited in containers)
                 "--disable-gpu",
-                "--single-process",
-            ],
+            ]
+
+        browser_cfg = BrowserConfig(
+            headless=True,
+            verbose=False,
+            extra_args=extra_args,
         )
 
         # CrawlerRunConfig: domcontentloaded is more reliable than networkidle
