@@ -12,12 +12,16 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 # Force UTF-8 output encoding on Windows to prevent UnicodeEncodeErrors from console emojis
+# This affects both our code and Crawl4AI's internal rich logger (which prints → ✅ etc.)
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
+    # PYTHONUTF8=1 makes the entire process (and subprocesses) use UTF-8
+    # Required so Crawl4AI's rich console logger doesn't crash with \u2192 etc.
+    os.environ.setdefault("PYTHONUTF8", "1")
 
 # Load .env file from the project root
 _env_path = Path(__file__).parent / ".env"

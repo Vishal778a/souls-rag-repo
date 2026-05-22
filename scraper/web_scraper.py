@@ -130,7 +130,8 @@ async def scrape_url(url: str, ignore_robots: bool | None = None) -> ScrapeResul
 
     try:
         from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
-    except ImportError as e:
+        from crawl4ai.async_logger import AsyncLogger
+    except ImportError:
         return ScrapeResult(
             url=url,
             success=False,
@@ -143,22 +144,34 @@ async def scrape_url(url: str, ignore_robots: bool | None = None) -> ScrapeResul
     logger.info("Scraping URL: %s", url)
 
     try:
-        # BrowserConfig: headless Chrome, stealth mode to bypass bot detection
+        # BrowserConfig: headless Chrome, verbose=False prevents console output
         browser_cfg = BrowserConfig(
             headless=True,
             verbose=False,
         )
 
-        # CrawlerRunConfig: wait for page to fully load, extract markdown
+        # CrawlerRunConfig: domcontentloaded is more reliable than networkidle
         run_cfg = CrawlerRunConfig(
-            word_count_threshold=10,       # Ignore tiny text fragments
-            wait_until="networkidle",      # Wait for all JS to finish loading
-            page_timeout=30000,            # 30 second timeout per page
-            remove_overlay_elements=True,  # Remove cookie banners, popups
+            word_count_threshold=10,        # Ignore tiny text fragments
+            wait_until="domcontentloaded",  # More reliable than networkidle
+            page_timeout=30000,             # 30 second timeout per page
+            remove_overlay_elements=True,   # Remove cookie banners, popups
             exclude_external_links=True,
         )
 
-        async with AsyncWebCrawler(config=browser_cfg) as crawler:
+        # Use a silent logger so Crawl4AI never prints Unicode arrows/emojis
+        # to the Windows console (which crashes on cp1252 encoding)
+        try:
+            from crawl4ai.async_logger import AsyncLogger, LogLevel
+            silent_logger = AsyncLogger(log_level=LogLevel.CRITICAL, verbose=False)
+        except Exception:
+            silent_logger = None
+
+        crawler_kwargs = {"config": browser_cfg}
+        if silent_logger is not None:
+            crawler_kwargs["logger"] = silent_logger
+
+        async with AsyncWebCrawler(**crawler_kwargs) as crawler:
             result = await crawler.arun(url=url, config=run_cfg)
 
         if not result.success:
